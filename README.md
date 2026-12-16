@@ -17,3 +17,7 @@ To check an existing local PostgreSQL database, set GRAVITY_STATUS_DATABASE_URL 
 
 The legacy Gravity API, billing, authentication, telemetry and centralized task persistence remain outside this phase. Live database testing and a reviewed migration strategy are required. No production deployment.
 
+
+## Phase 16 isolated local accounts
+
+With the status service stopped, initialize the administrator once using npm.cmd run accounts:init with GRAVITY_ADMIN_USERNAME and GRAVITY_ADMIN_PASSWORD in the process environment. Use a unique password of at least 12 characters; remove the environment password immediately afterward. Never commit it. The initializer refuses to overwrite existing accounts. Start the status service with GRAVITY_ACCOUNTS_ENABLED=1. Users are stored in gitignored .gravity-data/accounts.json as salted scrypt hashes. Sessions are random, hashed in server memory, expire after one hour and are revoked on logout/disable/restart. Only the administrator can list, create or disable members. No public signup or password reset; a single admin and up to 49 members. Run one process per directory and use OS account permissions to protect the file. Accounts are independent of JARVIS tokens, memory, task plans and native capabilities; no account role authorizes those. Account data is not yet migrated to PostgreSQL. This is a loopback-only prototype, not a production multi-tenant service.
