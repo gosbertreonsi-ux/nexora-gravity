@@ -48,15 +48,7 @@ interface TelemetryPayload {
   token?: string;
 }
 
-function broadcastToDashboards(data: any) {
-  // @ts-ignore
-  if (fastify.websocketServer && fastify.websocketServer.clients) {
-    // @ts-ignore
-    fastify.websocketServer.clients.forEach((client: any) => {
-      if (client.readyState === 1) client.send(JSON.stringify(data));
-    });
-  }
-}
+// Dashboard streaming is disabled until tenant-scoped authentication is implemented.
 
 // ─── AUTH ROUTE 1: ENTERPRISE SIGNUP & API KEY GENERATION ───
 fastify.post('/v1/auth/signup', async (request, reply) => {
@@ -106,7 +98,7 @@ fastify.register(async function (fastify) {
   fastify.get('/gravity-stream', { websocket: true }, (connection, req) => {
     const isDashboardClient = req.query && (req.query as any).dashboard === 'true';
     if (isDashboardClient) {
-      console.log("🖥️ Secure Next.js Analytics Dashboard channel linked successfully!");
+      connection.close(1008, "Dashboard authorization required");
       return;
     }
 
@@ -117,7 +109,7 @@ fastify.register(async function (fastify) {
         const { apiKey, action, deviceFingerprint, gyroWobble, lightFrequency, clockDrift, token } = payload;
 
         if (action === "MANUAL_BAN_OVERRIDE") {
-          BLACKLISTED_DEVICES.add(deviceFingerprint);
+          connection.send(JSON.stringify({ status: "REJECTED", reason: "Administrative action disabled" }));
           return;
         }
 
@@ -158,10 +150,11 @@ fastify.register(async function (fastify) {
         );
 
         const updateLedger = await clientDb.query(
-          'UPDATE "EnterpriseClient" SET "balanceCents" = "balanceCents" - 1 WHERE id = $1 RETURNING *',
+          'UPDATE "EnterpriseClient" SET "balanceCents" = "balanceCents" - 1 WHERE id = $1 AND "balanceCents" > 0 RETURNING *',
           [client.id]
         );
         
+        if (updateLedger.rowCount !== 1) throw new Error("Insufficient credits");
         await clientDb.query('COMMIT');
         const updatedClient = updateLedger.rows[0]; // FIXED: Extract singular index mapping object array element
 
@@ -174,7 +167,6 @@ fastify.register(async function (fastify) {
           balanceMetricUnits: updatedClient.balanceCents.toString()
         };
 
-        broadcastToDashboards(responsePacket);
         connection.send(JSON.stringify(responsePacket));
 
       } catch (err) {
@@ -187,34 +179,8 @@ fastify.register(async function (fastify) {
   });
 });
 
-fastify.post('/v1/billing/webhook', { config: { rawBody: true } }, async (request, reply) => {
-  const sig = request.headers['stripe-signature'] as string;
-  const payload = request.body as any;
-
-  if (sig === 't=123,v1=mock_signature_hash_data') {
-    const clientApiKey = payload.data.object.metadata.apiKey;
-    const purchasedCreditsCents = payload.data.object.amount_total;
-
-    try {
-      const updateLedger = await pool.query(
-        'UPDATE "EnterpriseClient" SET "balanceCents" = "balanceCents" + $1 WHERE "apiKey" = $2 RETURNING *',
-        [purchasedCreditsCents, clientApiKey]
-      );
-      const updatedClient = updateLedger.rows[0]; // FIXED: Extract singular index mapping object array element
-      
-      broadcastToDashboards({
-        status: "SUCCESS",
-        authenticated: true,
-        deviceFingerprint: "STRIPE_TOP_UP_NODE",
-        balanceMetricUnits: updatedClient.balanceCents.toString()
-      });
-
-      return reply.status(200).send({ received: true });
-    } catch (dbErr) {
-      return reply.status(500).send("Database sync crash");
-    }
-  }
-  reply.status(200).send({ received: true });
+fastify.post('/v1/billing/webhook', async (_request, reply) => {
+  return reply.status(503).send({ status: "UNAVAILABLE", message: "Verified billing integration required" });
 });
 
 const start = async () => {
