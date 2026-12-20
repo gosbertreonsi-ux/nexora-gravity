@@ -26,8 +26,16 @@ const pool = new Pool({
 });
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_mock_secret_key_123', { apiVersion: '2023-10-16' as any });
-const MASTER_SECRET = process.env.MASTER_SECRET || "nexora_absolute_entropy_shield_2026";
-const JWT_SECRET = process.env.JWT_SECRET || "nexora_jwt_token_encryption_shield_2026";
+function requiredSecret(name: string): string {
+  const value = process.env[name];
+  if (!value || Buffer.byteLength(value, "utf8") < 32) {
+    throw new Error(name + " must be configured with at least 32 bytes");
+  }
+  return value;
+}
+const MASTER_SECRET = requiredSecret("MASTER_SECRET");
+const JWT_SECRET = requiredSecret("JWT_SECRET");
+if (MASTER_SECRET === JWT_SECRET) throw new Error("MASTER_SECRET and JWT_SECRET must differ");
 const BLACKLISTED_DEVICES = new Set<string>(); 
 
 interface TelemetryPayload {
